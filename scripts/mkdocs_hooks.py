@@ -22,6 +22,50 @@ HOMEPAGE_SEO_TITLES: dict[str, str] = {
     "fr": "test_db — Tests Multi-Moteurs & ETL Sirene",
 }
 OG_IMAGE_REL = "assets/header-banner.svg"
+
+_BILINGUAL_VIRTUAL_PAIRS_EN_TO_FR: dict[str, str] = {
+    "overview-en.md": "overview-fr.md",
+    "guides/employees-sql-en.md": "guides/employees-sql-fr.md",
+    "guides/en/index.md": "guides/fr/index.md",
+    "guides/en/sirene_platform.md": "guides/fr/sirene_platform.md",
+    "guides/en/mariadb_management.md": "guides/fr/mariadb_management.md",
+    "guides/en/tools_guide.md": "guides/fr/guide_outils.md",
+    "guides/en/benchmarking.md": "guides/fr/benchmarking.md",
+    "guides/en/sql_analyzer.md": "guides/fr/sql_analyzer.md",
+    "guides/en/interactive_reporting.md": "guides/fr/interactive_reporting.md",
+    "guides/en/deadlock_experiment.md": "guides/fr/deadlock_experiment.md",
+    "guides/en/gap_locking_experiment.md": "guides/fr/gap_locking_experiment.md",
+}
+_BILINGUAL_VIRTUAL_PAIRS_FR_TO_EN: dict[str, str] = {
+    v: k for k, v in _BILINGUAL_VIRTUAL_PAIRS_EN_TO_FR.items()
+}
+
+_DIATAXIS_PAIRS_EN_TO_FR: dict[str, str] = {
+    "01-tutorials/index.md": "01-tutoriels/index.md",
+    "01-tutorials/01-mariadb-employees-sandbox.md": "01-tutoriels/01-bac-a-sable-mariadb-employees.md",
+    "01-tutorials/02-sirene-postgresql18-offline-lab.md": "01-tutoriels/02-lab-sirene-postgresql18-hors-ligne.md",
+    "01-tutorials/03-concurrency-and-benchmarking-lab.md": "01-tutoriels/03-lab-concurrence-et-benchmarks.md",
+    "02-how-to-guides/index.md": "02-guides-pratiques/index.md",
+    "02-how-to-guides/deployment/deploy-mariadb-and-postgresql-stacks.md": "02-guides-pratiques/deploiement/deployer-piles-mariadb-et-postgresql.md",
+    "02-how-to-guides/operations/run-sysbench-and-sql-analysis.md": "02-guides-pratiques/exploitation/executer-sysbench-et-analyse-sql.md",
+    "02-how-to-guides/operations/run-sirene-full-and-incremental-etl.md": "02-guides-pratiques/exploitation/executer-etl-sirene-complet-et-incremental.md",
+    "02-how-to-guides/operations/qualify-postgresql18-multimaster.md": "02-guides-pratiques/exploitation/qualifier-postgresql18-multimaitre.md",
+    "02-how-to-guides/incident-response/remediate-deadlocks-gap-locks-and-etl-drift.md": "02-guides-pratiques/gestion-incidents/remedier-deadlocks-gap-locks-et-derive-etl.md",
+    "02-how-to-guides/security/verify-checksums-and-privacy-boundaries.md": "02-guides-pratiques/securite/verifier-sommes-controle-et-confidentialite.md",
+    "03-reference/index.md": "03-reference/index.md",
+    "03-reference/architecture-specs/datasets-and-schemas-matrix.md": "03-reference/architecture-specs/matrice-jeux-donnees-et-schemas.md",
+    "03-reference/configuration/environment-variables-and-makefile-targets.md": "03-reference/configuration/variables-environnement-et-cibles-makefile.md",
+    "03-reference/cli-and-scripts/cli-scripts-and-sql-catalog.md": "03-reference/cli-et-scripts/catalogue-scripts-cli-et-sql.md",
+    "03-reference/troubleshooting-codes/error-and-alert-matrix.md": "03-reference/codes-erreurs/matrice-erreurs-et-alertes.md",
+    "04-explanation/index.md": "04-explications/index.md",
+    "04-explanation/architecture-overview/platform-and-etl-architecture.md": "04-explications/vue-architecture/architecture-plateforme-et-etl.md",
+    "04-explanation/design-decisions/adr-001-postgresql18-3nf-sirene-etl-and-mm-qualification.md": "04-explications/decisions-architecture/adr-001-postgresql18-3nf-sirene-etl-et-qualification-mm.md",
+    "04-explanation/design-decisions/adr-002-diataxis-versioned-mkdocs-publishing.md": "04-explications/decisions-architecture/adr-002-diataxis-et-publication-mkdocs-versionnee.md",
+    "04-explanation/deep-dives/concurrency-locking-and-replication-tradeoffs.md": "04-explications/analyses-internes/compromis-concurrence-verrous-et-replication.md",
+}
+_DIATAXIS_PAIRS_FR_TO_EN: dict[str, str] = {
+    v: k for k, v in _DIATAXIS_PAIRS_EN_TO_FR.items()
+}
 _CF_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
 
@@ -1039,6 +1083,63 @@ def _strip_html(raw: Any) -> str:
     return " ".join(_HTML_TAG_RE.sub("", str(raw)).split())
 
 
+def _src_uri_to_rel_url(src_uri: str, use_directory_urls: bool = True) -> str:
+    """Convert a Markdown source URI into its relative MkDocs output URL."""
+    clean = src_uri.replace("\\", "/").lstrip("/")
+    if not use_directory_urls:
+        return f"{clean[:-3]}.html" if clean.endswith(".md") else clean
+    if clean == "index.md":
+        return ""
+    if clean.endswith("/index.md"):
+        return clean[:-8]
+    return f"{clean[:-3]}/" if clean.endswith(".md") else clean
+
+
+def _resolve_counterpart_uri(
+    src_uri: str,
+    lang: str,
+    docs_dir: Path | None,
+) -> str | None:
+    """Return the counterpart language `src_uri` only if the counterpart file exists."""
+    if docs_dir is None or not src_uri:
+        return None
+    clean = src_uri.replace("\\", "/").lstrip("/")
+    repo_root = _repo_root_for_docs_dir(docs_dir)
+    en_docs_dir = repo_root / "docs"
+    fr_docs_dir = repo_root / "docs" / "fr"
+    target_docs_dir = fr_docs_dir if lang == "en" else en_docs_dir
+
+    if clean == "index.md":
+        return (
+            "index.md"
+            if (en_docs_dir / "index.md").is_file() and (fr_docs_dir / "index.md").is_file()
+            else None
+        )
+    if clean in VIRTUAL_DOCS_SHARED:
+        src_rel = VIRTUAL_DOCS[clean][0]
+        return clean if (repo_root / src_rel).is_file() else None
+    if clean in VIRTUAL_FR_ROOT_DOCS:
+        src_rel = VIRTUAL_FR_ROOT_DOCS[clean][0]
+        return clean if (repo_root / src_rel).is_file() else None
+
+    virtual_map = (
+        _BILINGUAL_VIRTUAL_PAIRS_EN_TO_FR
+        if lang == "en"
+        else _BILINGUAL_VIRTUAL_PAIRS_FR_TO_EN
+    )
+    if clean in virtual_map:
+        cand = virtual_map[clean]
+        if cand in VIRTUAL_DOCS and (repo_root / VIRTUAL_DOCS[cand][0]).is_file():
+            return cand
+        return None
+
+    diataxis_map = _DIATAXIS_PAIRS_EN_TO_FR if lang == "en" else _DIATAXIS_PAIRS_FR_TO_EN
+    cand = diataxis_map.get(clean)
+    if cand and (target_docs_dir / cand).is_file():
+        return cand
+    return None
+
+
 def on_page_context(
     context: dict[str, Any],
     page: Any,
@@ -1079,15 +1180,40 @@ def on_page_context(
     if site_url:
         su = site_url.rstrip("/")
         en_root = (su[:-3] if su.endswith("/fr") else su) + "/"
-    alternates = (
-        [
-            {"hreflang": "en", "href": en_root},
-            {"hreflang": "fr", "href": f"{en_root}fr/"},
-            {"hreflang": "x-default", "href": en_root},
-        ]
+    fr_root = f"{en_root}fr/" if en_root else ""
+    use_dir_urls = bool(getattr(config, "use_directory_urls", True))
+    page_file = getattr(page, "file", None)
+    src_uri = (
+        getattr(page_file, "src_uri", None)
+        or str(getattr(page_file, "src_path", "") or "")
+    ).replace("\\", "/").lstrip("/")
+    page_rel_url = str(getattr(page, "url", "") or "").lstrip("/")
+    self_url = canonical_url or (
+        f"{fr_root if lang == 'fr' else en_root}{page_rel_url or _src_uri_to_rel_url(src_uri, use_dir_urls)}"
         if en_root
-        else []
+        else ""
     )
+    counterpart = _resolve_counterpart_uri(src_uri, lang, docs_dir) if src_uri else None
+    if counterpart is not None and en_root:
+        counterpart_url = (
+            f"{fr_root if lang == 'en' else en_root}"
+            f"{_src_uri_to_rel_url(counterpart, use_dir_urls)}"
+        )
+        en_url, fr_url = (
+            (self_url, counterpart_url) if lang == "en" else (counterpart_url, self_url)
+        )
+        alternates = [
+            {"hreflang": "en", "href": en_url},
+            {"hreflang": "fr", "href": fr_url},
+            {"hreflang": "x-default", "href": en_url},
+        ]
+    elif self_url:
+        alternates = [
+            {"hreflang": lang, "href": self_url},
+            {"hreflang": "x-default", "href": self_url},
+        ]
+    else:
+        alternates = []
 
     publisher = {"@type": "Organization", "name": "LightPath SARL", "url": "https://www.lightpath.fr"}
     author = {"@type": "Person", "name": "Jean-Marie Renouard", "url": "https://www.jmrenouard.fr"}

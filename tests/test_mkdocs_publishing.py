@@ -1068,6 +1068,7 @@ def test_build_versioned_docs_end_to_end_worktree_and_release_tags(tmp_path: Pat
     sitemap_text = (out_dir / "sitemap.xml").read_text(encoding="utf-8")
     assert "<sitemapindex" in sitemap_text
     assert f"<loc>{PORTAL_BASE_URL}/v1.11.0/sitemap.xml</loc>" in sitemap_text
+    assert f"<loc>{PORTAL_BASE_URL}/v1.11.0/fr/sitemap.xml</loc>" in sitemap_text
 
     llms_text = (out_dir / "llms.txt").read_text(encoding="utf-8")
     assert f"{PORTAL_BASE_URL}/v1.11.0/" in llms_text
@@ -1092,6 +1093,20 @@ def test_build_versioned_docs_end_to_end_worktree_and_release_tags(tmp_path: Pat
         assert '"@type": "SoftwareApplication"' in html_doc
         assert "cloudflareinsights.com" not in html_doc
 
+    v111_log_en = (out_dir / "v1.11.0" / "ACTION_LOGBOOK" / "index.html").read_text(encoding="utf-8").split("</head>", 1)[0]
+    v111_log_fr = (out_dir / "v1.11.0" / "fr" / "ACTION_LOGBOOK" / "index.html").read_text(encoding="utf-8").split("</head>", 1)[0]
+    for sub_head in (v111_log_en, v111_log_fr):
+        assert f'href="{PORTAL_BASE_URL}/v1.11.0/ACTION_LOGBOOK/" hreflang="en"' in sub_head
+        assert f'href="{PORTAL_BASE_URL}/v1.11.0/fr/ACTION_LOGBOOK/" hreflang="fr"' in sub_head
+        assert f'href="{PORTAL_BASE_URL}/v1.11.0/ACTION_LOGBOOK/" hreflang="x-default"' in sub_head
+
+    master_tut_en = (out_dir / "master" / "01-tutorials" / "01-mariadb-employees-sandbox" / "index.html").read_text(encoding="utf-8").split("</head>", 1)[0]
+    assert f'href="{PORTAL_BASE_URL}/master/01-tutorials/01-mariadb-employees-sandbox/" hreflang="en"' in master_tut_en
+    assert f'href="{PORTAL_BASE_URL}/master/fr/01-tutoriels/01-bac-a-sable-mariadb-employees/" hreflang="fr"' in master_tut_en
+    v111_tools_en = (out_dir / "v1.11.0" / "guides" / "en" / "tools_guide" / "index.html").read_text(encoding="utf-8").split("</head>", 1)[0]
+    assert f'href="{PORTAL_BASE_URL}/v1.11.0/guides/en/tools_guide/" hreflang="en"' in v111_tools_en
+    assert f'href="{PORTAL_BASE_URL}/v1.11.0/fr/guides/fr/guide_outils/" hreflang="fr"' in v111_tools_en
+
     leaked_sensitive = [
         p.relative_to(out_dir).as_posix()
         for p in out_dir.rglob("*")
@@ -1103,6 +1118,47 @@ def test_build_versioned_docs_end_to_end_worktree_and_release_tags(tmp_path: Pat
         )
     ]
     assert not leaked_sensitive, f"Sensitive or temporary files leaked into built output: {leaked_sensitive}"
+
+
+def test_mkdocs_hooks_on_page_context_subpage_hreflang(tmp_path: Path) -> None:
+    """Verify on_page_context emits counterpart hreflang only when the translated file exists."""
+    hooks = _load_script_module("mkdocs_hooks", HOOKS_SCRIPT_PATH)
+    (tmp_path / "docs" / "01-tutorials").mkdir(parents=True)
+    (tmp_path / "docs" / "fr").mkdir(parents=True)
+    (tmp_path / "docs" / "index.md").write_text("# EN\n", encoding="utf-8")
+    (tmp_path / "docs" / "01-tutorials" / "index.md").write_text("# Tutorials\n", encoding="utf-8")
+    (tmp_path / "docs" / "fr" / "index.md").write_text("# FR\n", encoding="utf-8")
+
+    cfg = _AttrDict(
+        site_name="test_db Documentation",
+        site_description="desc",
+        site_url=f"{PORTAL_BASE_URL}/v1.12.0/",
+        repo_url="https://github.com/jmrenouard/test_db",
+        docs_dir=str(tmp_path / "docs"),
+        theme={"language": "en"},
+        use_directory_urls=True,
+    )
+    page = _FakePage("01-tutorials/index.md")
+    page.is_homepage = False
+    page.title = "Tutorials"
+    page.url = "01-tutorials/"
+    page.canonical_url = f"{PORTAL_BASE_URL}/v1.12.0/01-tutorials/"
+    page.meta = {}
+
+    ctx = hooks.on_page_context({}, page, cfg, None)
+    assert ctx["seo"]["alternates"] == [
+        {"hreflang": "en", "href": f"{PORTAL_BASE_URL}/v1.12.0/01-tutorials/"},
+        {"hreflang": "x-default", "href": f"{PORTAL_BASE_URL}/v1.12.0/01-tutorials/"},
+    ]
+
+    (tmp_path / "docs" / "fr" / "01-tutoriels").mkdir(parents=True)
+    (tmp_path / "docs" / "fr" / "01-tutoriels" / "index.md").write_text("# Tutoriels\n", encoding="utf-8")
+    ctx_bilingual = hooks.on_page_context({}, page, cfg, None)
+    assert ctx_bilingual["seo"]["alternates"] == [
+        {"hreflang": "en", "href": f"{PORTAL_BASE_URL}/v1.12.0/01-tutorials/"},
+        {"hreflang": "fr", "href": f"{PORTAL_BASE_URL}/v1.12.0/fr/01-tutoriels/"},
+        {"hreflang": "x-default", "href": f"{PORTAL_BASE_URL}/v1.12.0/01-tutorials/"},
+    ]
 
 
 # ==============================================================================
