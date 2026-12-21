@@ -180,17 +180,25 @@ def render_robots_txt(base_url: str) -> str:
     )
 
 
-def render_root_sitemap_xml(base_url: str, latest_version: str) -> str:
-    """Render root `<sitemapindex>` referencing the canonical latest-version `sitemap.xml`."""
+def render_root_sitemap_xml(
+    base_url: str,
+    latest_version: str,
+    include_fr: bool = True,
+) -> str:
+    """Render root `<sitemapindex>` referencing canonical latest-version EN and FR `sitemap.xml`."""
     clean_base = base_url.rstrip("/")
     clean_latest = latest_version.strip("/")
-    loc = html.escape(f"{clean_base}/{clean_latest}/sitemap.xml", quote=False)
+    locs = [f"{clean_base}/{clean_latest}/sitemap.xml"]
+    if include_fr:
+        locs.append(f"{clean_base}/{clean_latest}/fr/sitemap.xml")
+    entries = "".join(
+        f"  <sitemap>\n    <loc>{html.escape(url, quote=False)}</loc>\n  </sitemap>\n"
+        for url in locs
+    )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        "  <sitemap>\n"
-        f"    <loc>{loc}</loc>\n"
-        "  </sitemap>\n"
+        f"{entries}"
         "</sitemapindex>\n"
     )
 
@@ -584,8 +592,13 @@ def build_versioned_site(
         render_robots_txt(base_url=base_url),
         encoding="utf-8",
     )
+    has_fr_sitemap = (resolved_out / latest_version / "fr" / "sitemap.xml").is_file()
     (resolved_out / "sitemap.xml").write_text(
-        render_root_sitemap_xml(base_url=base_url, latest_version=latest_version),
+        render_root_sitemap_xml(
+            base_url=base_url,
+            latest_version=latest_version,
+            include_fr=has_fr_sitemap,
+        ),
         encoding="utf-8",
     )
     (resolved_out / "llms.txt").write_text(

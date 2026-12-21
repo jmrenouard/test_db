@@ -44,6 +44,11 @@ Engineering register capturing technical root causes (`RCA-`), implemented impro
 - **Root Cause:** `_adjust_alternate_links()` in `scripts/mkdocs_hooks.py` checked `isinstance(extra, dict)`, which skipped MkDocs 1.6 `LegacyConfig` (`MutableMapping`) during live builds; `docs/index.md` and `docs/fr/index.md` titles matched `site_name`; and `build_versioned_docs.py` lacked root crawl files and `X-Robots-Tag` rules.
 - **Resolution:** Updated `_adjust_alternate_links()` to `MutableMapping`, added `overrides/main.html` and `on_page_context()` with absolute EN/FR/`x-default` `hreflang`, concise EN/FR homepage titles, OG/Twitter/JSON-LD, and parameterized `CF_BEACON_TOKEN`; added root `robots.txt`/`sitemap.xml`/`llms.txt`/`BingSiteAuth.xml` and Apache `X-Robots-Tag` rules in `scripts/build_versioned_docs.py`.
 
+### RCA-009: Subpage `hreflang` Hardcoded to Portal Root & Omitted `/fr/sitemap.xml` in Root Index (`Issue #18`)
+- **Symptom:** Subpages (such as `/v1.12.0/ACTION_LOGBOOK/` and `/v1.12.0/fr/ACTION_LOGBOOK/`) emitted `hreflang` pointing to portal roots (`/v1.12.0/` and `/v1.12.0/fr/`), and root `/sitemap.xml` omitted `/v1.12.0/fr/sitemap.xml`.
+- **Root Cause:** `on_page_context()` always built `alternates` from `en_root`, and `render_root_sitemap_xml()` only emitted the EN sitemap entry.
+- **Resolution:** Added `_resolve_counterpart_uri()` and `_src_uri_to_rel_url()` in `scripts/mkdocs_hooks.py` (self URL plus translated counterpart only when it exists in that version), included `/fr/sitemap.xml` in `render_root_sitemap_xml()`, and verified via `tests/test_mkdocs_publishing.py`.
+
 ## Implemented Improvements (IMP)
 
 - **IMP-001:** Implemented unified Parquet (`pyarrow`) and `.csv.zip` / `.csv.gz` streaming transforms (`sirene_etl.transforms`) with header whitespace stripping, `[ND]` scrubbing, and pure-Python EPSG:2154 Lambert-93 to WGS84 conversion.
