@@ -39,6 +39,11 @@ Engineering register capturing technical root causes (`RCA-`), implemented impro
 - **Root Cause:** (1) Parameterized `psycopg` v3 queries require `%%` to escape the `pg_trgm` `%` operator (`WHERE enseigne_recherche %% %s`). (2) Native PostgreSQL 18 logical replication with `origin=none` applies bidirectional streams independently without deterministic last-writer-wins (LWW) or column-level CRDT conflict resolution.
 - **Resolution:** Fixed `mm_probe.py:702` to `WHERE enseigne_recherche %% %s` and empirically classified `pg18-native-birep` as `INCOMPATIBLE_WITH_SIRENE_3NF` on `P3`, validating `mm_probe.py`'s ability to disqualify unsafe active-active setups before production adoption.
 
+### RCA-008: Broken `hreflang` (`/` & `/fr/`), Duplicate Homepage `<title>`, and Missing Root Crawl Manifests on `test-db.lightpath.fr` (`Issue #16`)
+- **Symptom:** `https://test-db.lightpath.fr/` returned `404` on `/robots.txt`, `/sitemap.xml`, and `/llms.txt`, emitted versionless `href="/"` and `href="/fr/"` `hreflang` links, duplicated homepage `<title>` (`test_db Documentation - test_db Documentation`), lacked OG/Twitter/JSON-LD, and left superseded version trees indexable.
+- **Root Cause:** `_adjust_alternate_links()` in `scripts/mkdocs_hooks.py` checked `isinstance(extra, dict)`, which skipped MkDocs 1.6 `LegacyConfig` (`MutableMapping`) during live builds; `docs/index.md` and `docs/fr/index.md` titles matched `site_name`; and `build_versioned_docs.py` lacked root crawl files and `X-Robots-Tag` rules.
+- **Resolution:** Updated `_adjust_alternate_links()` to `MutableMapping`, added `overrides/main.html` and `on_page_context()` with absolute EN/FR/`x-default` `hreflang`, concise EN/FR homepage titles, OG/Twitter/JSON-LD, and parameterized `CF_BEACON_TOKEN`; added root `robots.txt`/`sitemap.xml`/`llms.txt`/`BingSiteAuth.xml` and Apache `X-Robots-Tag` rules in `scripts/build_versioned_docs.py`.
+
 ## Implemented Improvements (IMP)
 
 - **IMP-001:** Implemented unified Parquet (`pyarrow`) and `.csv.zip` / `.csv.gz` streaming transforms (`sirene_etl.transforms`) with header whitespace stripping, `[ND]` scrubbing, and pure-Python EPSG:2154 Lambert-93 to WGS84 conversion.

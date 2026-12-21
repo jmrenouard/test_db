@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
+import json
 import os
 from pathlib import Path
 import posixpath
@@ -14,6 +16,14 @@ if TYPE_CHECKING:
 
 DEFAULT_REPO_URL = "https://github.com/jmrenouard/test_db"
 DEFAULT_REF = "master"
+DEFAULT_CF_BEACON_TOKEN = ""
+HOMEPAGE_SEO_TITLES: dict[str, str] = {
+    "en": "test_db — Multi-Engine DB & Sirene ETL Docs",
+    "fr": "test_db — Tests Multi-Moteurs & ETL Sirene",
+}
+OG_IMAGE_REL = "assets/header-banner.svg"
+_CF_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{32}$")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
 
 # Virtual Markdown docs mapped from repository paths outside docs/ into MkDocs URIs.
 # Format: virtual_uri -> (repo_source_path, repo_source_dir)
@@ -295,7 +305,7 @@ def _adjust_alternate_links(config: Any) -> None:
     extra = getattr(config, "extra", None)
     if extra is None and isinstance(config, dict):
         extra = config.get("extra")
-    if not isinstance(extra, dict):
+    if not isinstance(extra, MutableMapping):
         return
     alternate = extra.get("alternate")
     if not isinstance(alternate, list):
@@ -1014,3 +1024,112 @@ def on_page_markdown(markdown: str, page: Any, config: Any, files: Files) -> str
         available_static_assets=available_static_assets,
         build_lang=build_lang,
     )
+
+
+def _resolve_cf_beacon_token() -> str:
+    """Return validated 32-hex Cloudflare Web Analytics token from env or default."""
+    raw = os.environ.get("CF_BEACON_TOKEN", DEFAULT_CF_BEACON_TOKEN).strip()
+    return raw if _CF_TOKEN_RE.fullmatch(raw) else ""
+
+
+def _strip_html(raw: Any) -> str:
+    """Strip HTML tags and normalize whitespace for metadata attributes."""
+    if not raw:
+        return ""
+    return " ".join(_HTML_TAG_RE.sub("", str(raw)).split())
+
+
+def on_page_context(
+    context: dict[str, Any],
+    page: Any,
+    config: Any,
+    nav: Any,
+) -> dict[str, Any]:
+    """Attach concise title, absolute hreflang, OpenGraph, Twitter, JSON-LD, and optional CF beacon."""
+    del nav
+    docs_dir_raw = getattr(config, "docs_dir", None)
+    docs_dir = Path(docs_dir_raw) if docs_dir_raw else None
+    lang = _get_build_language(config, docs_dir=docs_dir)
+    site_name = _strip_html(getattr(config, "site_name", "") or "test_db Documentation")
+    site_desc = _strip_html(getattr(config, "site_description", "") or "")
+    site_url = str(getattr(config, "site_url", "") or "").strip()
+    repo_url = str(getattr(config, "repo_url", "") or DEFAULT_REPO_URL).strip()
+
+    is_homepage = bool(getattr(page, "is_homepage", False))
+    meta = getattr(page, "meta", None) or {}
+    meta_title = _strip_html(meta.get("title")) if isinstance(meta, dict) else ""
+    meta_desc = _strip_html(meta.get("description")) if isinstance(meta, dict) else ""
+    raw_page_title = meta_title or _strip_html(getattr(page, "title", "") or "")
+
+    if is_homepage:
+        html_title = HOMEPAGE_SEO_TITLES.get(lang, HOMEPAGE_SEO_TITLES["en"])
+        og_title = html_title
+    elif not raw_page_title or raw_page_title == site_name:
+        html_title = site_name
+        og_title = site_name
+    else:
+        html_title = f"{raw_page_title} - {site_name}"
+        og_title = raw_page_title
+
+    description = meta_desc or site_desc
+    canonical_url = str(getattr(page, "canonical_url", "") or site_url).strip()
+    og_image = f"{site_url.rstrip('/')}/{OG_IMAGE_REL}" if site_url else ""
+
+    en_root = ""
+    if site_url:
+        su = site_url.rstrip("/")
+        en_root = (su[:-3] if su.endswith("/fr") else su) + "/"
+    alternates = (
+        [
+            {"hreflang": "en", "href": en_root},
+            {"hreflang": "fr", "href": f"{en_root}fr/"},
+            {"hreflang": "x-default", "href": en_root},
+        ]
+        if en_root
+        else []
+    )
+
+    publisher = {"@type": "Organization", "name": "LightPath SARL", "url": "https://www.lightpath.fr"}
+    author = {"@type": "Person", "name": "Jean-Marie Renouard", "url": "https://www.jmrenouard.fr"}
+    if is_homepage:
+        ld_payload: dict[str, Any] = {
+            "@context": "https://schema.org",
+            "@type": "SoftwareApplication",
+            "name": "test_db",
+            "description": description,
+            "url": canonical_url or site_url,
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Linux, macOS, Windows",
+            "codeRepository": repo_url,
+            "license": "https://opensource.org/licenses/MIT",
+            "author": author,
+            "publisher": publisher,
+        }
+    else:
+        ld_payload = {
+            "@context": "https://schema.org",
+            "@type": "TechArticle",
+            "headline": og_title,
+            "description": description,
+            "url": canonical_url,
+            "inLanguage": lang,
+            "author": author,
+            "publisher": publisher,
+            "isPartOf": {"@type": "WebSite", "name": site_name, "url": site_url},
+        }
+    if og_image:
+        ld_payload["image"] = og_image
+
+    context["seo"] = {
+        "html_title": html_title,
+        "og_title": og_title,
+        "description": description,
+        "canonical_url": canonical_url,
+        "og_type": "website" if is_homepage else "article",
+        "og_locale": "fr_FR" if lang == "fr" else "en_US",
+        "og_image": og_image,
+        "cf_beacon_token": _resolve_cf_beacon_token(),
+        "alternates": alternates,
+        "json_ld": json.dumps(ld_payload, ensure_ascii=False).replace("</", "<\\/"),
+    }
+    return context

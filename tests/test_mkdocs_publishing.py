@@ -1010,6 +1010,10 @@ def test_build_versioned_docs_end_to_end_worktree_and_release_tags(tmp_path: Pat
         out_dir / "versions.json",
         out_dir / "index.html",
         out_dir / ".htaccess",
+        out_dir / "robots.txt",
+        out_dir / "sitemap.xml",
+        out_dir / "llms.txt",
+        out_dir / "BingSiteAuth.xml",
         out_dir / "latest" / "index.html",
         out_dir / "dev" / "index.html",
         out_dir / "master" / "index.html",
@@ -1052,6 +1056,41 @@ def test_build_versioned_docs_end_to_end_worktree_and_release_tags(tmp_path: Pat
     assert "/v1.11.0/$1" in htaccess_text
     assert "/master/$1" in htaccess_text
     assert "^main(?:/(.*))?$" in htaccess_text
+    assert 'X-Robots-Tag "noindex, follow"' in htaccess_text
+    assert 'Cache-Control "no-cache, no-store, must-revalidate"' in htaccess_text
+
+    robots_text = (out_dir / "robots.txt").read_text(encoding="utf-8")
+    assert "Disallow: /main/" in robots_text
+    assert "Disallow: /dev/" in robots_text
+    assert "Disallow: /master/" in robots_text
+    assert f"Sitemap: {PORTAL_BASE_URL}/sitemap.xml" in robots_text
+
+    sitemap_text = (out_dir / "sitemap.xml").read_text(encoding="utf-8")
+    assert "<sitemapindex" in sitemap_text
+    assert f"<loc>{PORTAL_BASE_URL}/v1.11.0/sitemap.xml</loc>" in sitemap_text
+
+    llms_text = (out_dir / "llms.txt").read_text(encoding="utf-8")
+    assert f"{PORTAL_BASE_URL}/v1.11.0/" in llms_text
+    assert f"{PORTAL_BASE_URL}/sitemap.xml" in llms_text
+
+    bing_text = (out_dir / "BingSiteAuth.xml").read_text(encoding="utf-8")
+    assert "26999CE6D22B64092F4F3CB9159AC386" in bing_text
+
+    v111_en = (out_dir / "v1.11.0" / "index.html").read_text(encoding="utf-8")
+    v111_fr = (out_dir / "v1.11.0" / "fr" / "index.html").read_text(encoding="utf-8")
+    for html_doc in (v111_en, v111_fr):
+        title_match = re.search(r"<title>(.*?)</title>", html_doc, re.DOTALL)
+        assert title_match is not None
+        assert len(title_match.group(1).strip()) <= 60
+        assert "test_db Documentation - test_db Documentation" not in title_match.group(1)
+        assert "Documentation test_db - Documentation test_db" not in title_match.group(1)
+        assert f'href="{PORTAL_BASE_URL}/v1.11.0/" hreflang="en"' in html_doc
+        assert f'href="{PORTAL_BASE_URL}/v1.11.0/fr/" hreflang="fr"' in html_doc
+        assert f'href="{PORTAL_BASE_URL}/v1.11.0/" hreflang="x-default"' in html_doc
+        assert 'property="og:title"' in html_doc
+        assert 'name="twitter:card"' in html_doc
+        assert '"@type": "SoftwareApplication"' in html_doc
+        assert "cloudflareinsights.com" not in html_doc
 
     leaked_sensitive = [
         p.relative_to(out_dir).as_posix()
@@ -1090,6 +1129,7 @@ def test_docs_publish_workflow_triggers_permissions_build_and_sftp_deploy() -> N
         "docs/**",
         "mkdocs.yml",
         "mkdocs.fr.yml",
+        "overrides/**",
         "README.md",
         "README_fr.md",
         "Changelog",
